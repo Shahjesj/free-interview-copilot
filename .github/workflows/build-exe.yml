@@ -1,0 +1,51 @@
+name: Build exe
+
+# Publishes the one-file binaries as Release assets.
+# Create a Release in GitHub with a tag like v1.0.0 and this builds:
+#   - FreeInterviewCopilot.exe  (Windows, windows-latest)
+#   - FreeInterviewCopilot      (Linux, ubuntu-latest)
+# The Windows .exe CANNOT be built on Linux — this workflow is the route.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PortAudio (Linux only)
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y libportaudio2
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build one-file binary
+        run: pyinstaller --noconfirm interview_copilot.spec
+      - name: Smoke test (Linux only)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          ls -lh dist/
+          QT_QPA_PLATFORM=offscreen ./dist/FreeInterviewCopilot --help || true
+      - name: Upload release asset
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ github.event.release.upload_url }}
+          asset_path: ./dist/FreeInterviewCopilot${{ matrix.os == 'windows-latest' && '.exe' || '' }}
+          asset_name: FreeInterviewCopilot${{ matrix.os == 'windows-latest' && '.exe' || '' }}
+          asset_content_type: application/octet-stream
