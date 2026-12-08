@@ -76,6 +76,12 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication(sys.argv)
     window = create_overlay_window(copilot.overlay_state)
+    window.answer_callback = copilot.answer_pending
+    from interview_copilot.hotkeys import HotkeyManager
+    hotkeys = HotkeyManager()
+    hotkeys.register_defaults(
+        lambda: (window.hide() if window.isVisible() else window.show()),
+        copilot.answer_pending)
     supported, note = stealth_supported()
     copilot.overlay_state.status = (
         ("Stealth: hidden from screen capture" if supported
@@ -88,7 +94,8 @@ def main(argv: list[str] | None = None) -> int:
         updated = open_settings_dialog(settings, window)
         if updated is not None:
             save_settings(updated)
-            copilot.settings = updated
+            copilot.apply_settings(updated)
+            settings = updated
     if not args.no_mic:
         copilot.start_listening()
     return app.exec()

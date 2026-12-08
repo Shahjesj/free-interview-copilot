@@ -27,6 +27,40 @@ ENV_KEYS = {
     "anthropic": "ANTHROPIC_API_KEY",
 }
 ANSWER_STYLES = ("concise", "detailed", "code-first")
+QUESTION_STRICTNESS_LEVELS = ("strict", "balanced", "lenient")
+
+# Whisper's supported languages (code, display name) — the common set
+# offered in the session language dropdown. Transcription and answers
+# both follow the chosen language.
+WHISPER_LANGUAGES = [
+    ("en", "English"), ("zh", "Chinese"), ("de", "German"),
+    ("es", "Spanish"), ("ru", "Russian"), ("ko", "Korean"),
+    ("fr", "French"), ("ja", "Japanese"), ("pt", "Portuguese"),
+    ("tr", "Turkish"), ("pl", "Polish"), ("ca", "Catalan"),
+    ("nl", "Dutch"), ("ar", "Arabic"), ("sv", "Swedish"),
+    ("it", "Italian"), ("id", "Indonesian"), ("hi", "Hindi"),
+    ("fi", "Finnish"), ("vi", "Vietnamese"), ("he", "Hebrew"),
+    ("uk", "Ukrainian"), ("el", "Greek"), ("ms", "Malay"),
+    ("cs", "Czech"), ("ro", "Romanian"), ("da", "Danish"),
+    ("hu", "Hungarian"), ("ta", "Tamil"), ("no", "Norwegian"),
+    ("th", "Thai"), ("ur", "Urdu"), ("hr", "Croatian"),
+    ("bg", "Bulgarian"), ("lt", "Lithuanian"), ("la", "Latin"),
+    ("mi", "Maori"), ("ml", "Malayalam"), ("cy", "Welsh"),
+    ("sk", "Slovak"), ("te", "Telugu"), ("fa", "Persian"),
+    ("lv", "Latvian"), ("bn", "Bengali"), ("sr", "Serbian"),
+    ("az", "Azerbaijani"), ("sl", "Slovenian"), ("kn", "Kannada"),
+    ("et", "Estonian"), ("mk", "Macedonian"), ("eu", "Basque"),
+    ("is", "Icelandic"), ("hy", "Armenian"), ("ne", "Nepali"),
+    ("mn", "Mongolian"), ("bs", "Bosnian"), ("kk", "Kazakh"),
+    ("sq", "Albanian"), ("sw", "Swahili"), ("gl", "Galician"),
+    ("mr", "Marathi"), ("pa", "Punjabi"), ("si", "Sinhala"),
+    ("km", "Khmer"), ("sn", "Shona"), ("yo", "Yoruba"),
+    ("so", "Somali"), ("af", "Afrikaans"), ("oc", "Occitan"),
+    ("ka", "Georgian"), ("be", "Belarusian"), ("xh", "Xhosa"),
+    ("zu", "Zulu"), ("ha", "Hausa"), ("su", "Sundanese"),
+    ("jw", "Javanese"), ("yue", "Cantonese"),
+]
+LANGUAGE_NAMES = dict(WHISPER_LANGUAGES)
 
 # Anything that looks like a key must never appear in a log line.
 _KEY_LIKE = re.compile(
@@ -57,6 +91,17 @@ class Settings:
     api_keys: dict = field(default_factory=dict)  # provider -> key (file only)
     language: str = "en"
     answer_style: str = "concise"
+    answer_only_questions: bool = True
+    question_strictness: str = "balanced"
+    # -- Parakeet-style session options ------------------------------------
+    auto_answer: bool = True
+    save_transcripts: bool = True
+    session_provider: str = ""  # empty = use `provider`
+    session_model: str = ""  # empty = provider's default model
+    loopback_device: int | None = None  # system-audio device for interviewer
+    resume_text: str = ""
+    resume_source: str = ""
+    job_description: str = ""
     whisper_model: str = "tiny"
     mic_device: int | None = None
     overlay_opacity: float = 0.92
@@ -106,6 +151,16 @@ class Settings:
             settings.provider = "gemini"
         if settings.answer_style not in ANSWER_STYLES:
             settings.answer_style = "concise"
+        if settings.question_strictness not in QUESTION_STRICTNESS_LEVELS:
+            settings.question_strictness = "balanced"
+        settings.answer_only_questions = bool(settings.answer_only_questions)
+        if settings.session_provider and \
+                settings.session_provider not in PROVIDERS + ("mock",):
+            settings.session_provider = ""
+        settings.auto_answer = bool(settings.auto_answer)
+        settings.save_transcripts = bool(settings.save_transcripts)
+        if settings.language not in LANGUAGE_NAMES:
+            settings.language = "en"
         settings.overlay_opacity = min(1.0, max(0.3, float(settings.overlay_opacity)))
         return settings
 

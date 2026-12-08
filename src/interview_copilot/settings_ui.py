@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from .audio_capture import list_devices
-from .config import ANSWER_STYLES, DEFAULT_MODELS, PROVIDERS, Settings, mask_key
-from .providers import make_provider
+from .config import (
+    ANSWER_STYLES, DEFAULT_MODELS, LANGUAGE_NAMES, PROVIDERS,
+    QUESTION_STRICTNESS_LEVELS, Settings, WHISPER_LANGUAGES, mask_key,
+)
+from .context import load_resume_file
+from .providers import available_models, make_provider
 
 
 def open_settings_dialog(settings: Settings, parent=None):
@@ -13,8 +17,9 @@ def open_settings_dialog(settings: Settings, parent=None):
     Raises ImportError when PyQt6 is not installed.
     """
     from PyQt6.QtWidgets import (
-        QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
-        QMessageBox, QPushButton, QVBoxLayout,
+        QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+        QFormLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTextEdit,
+        QVBoxLayout,
     )
 
     class SettingsDialog(QDialog):
@@ -53,8 +58,77 @@ def open_settings_dialog(settings: Settings, parent=None):
             self.style_box.setCurrentText(current.answer_style)
             form.addRow("Answer style:", self.style_box)
 
-            self.lang_edit = QLineEdit(current.language)
-            form.addRow("Language (e.g. en):", self.lang_edit)
+            self.lang_box = QComboBox()
+            for code, name in WHISPER_LANGUAGES:
+                self.lang_box.addItem(f"{name} ({code})", code)
+            idx = self.lang_box.findData(current.language)
+            if idx >= 0:
+                self.lang_box.setCurrentIndex(idx)
+            form.addRow("Session language:", self.lang_box)
+
+            self.auto_box = QCheckBox("Auto Answer (answer as soon as a "
+                                      "question is detected)")
+            self.auto_box.setChecked(current.auto_answer)
+            self.auto_box.setToolTip(
+                "Off: detected questions wait for you to press Answer "
+                "(Ctrl+Shift+A). On: answers fire by themselves.")
+            form.addRow("", self.auto_box)
+
+            self.save_box = QCheckBox("Save session transcripts to disk")
+            self.save_box.setChecked(current.save_transcripts)
+            self.save_box.setToolTip(
+                "Off: nothing is written to disk — the transcript lives "
+                "only in memory for this session.")
+            form.addRow("", self.save_box)
+
+            self.session_model_box = QComboBox()
+            for provider, model in available_models(current):
+                self.session_model_box.addItem(f"{provider} — {model}",
+                                               (provider, model))
+            current_pair = (current.session_provider or current.provider,
+                            current.session_model
+                            or current.model_for(current.session_provider
+                                                 or current.provider))
+            idx = self.session_model_box.findData(current_pair)
+            if idx >= 0:
+                self.session_model_box.setCurrentIndex(idx)
+            self.session_model_box.setToolTip(
+                "Per-session model. Only providers with a key set are "
+                "listed, plus the offline mock.")
+            form.addRow("Session model:", self.session_model_box)
+
+            self.resume_label = QLabel(
+                current.resume_source or "No resume loaded")
+            self._resume_text = current.resume_text
+            self._resume_source = current.resume_source
+            self.resume_btn = QPushButton("Load resume (.txt / .md / .pdf)")
+            self.resume_btn.clicked.connect(self._load_resume)
+            form.addRow(self.resume_btn, self.resume_label)
+
+            self.jd_edit = QTextEdit()
+            self.jd_edit.setPlainText(current.job_description)
+            self.jd_edit.setPlaceholderText(
+                "Paste the job description here — answers are tailored "
+                "to this role.")
+            self.jd_edit.setMaximumHeight(90)
+            form.addRow("Job description:", self.jd_edit)
+
+            self.only_questions_box = QCheckBox(
+                "Answer only detected questions")
+            self.only_questions_box.setChecked(current.answer_only_questions)
+            self.only_questions_box.setToolTip(
+                "When on, small talk and statements are shown and logged "
+                "but never sent to the AI, saving time and API cost.")
+            form.addRow("", self.only_questions_box)
+
+            self.strictness_box = QComboBox()
+            self.strictness_box.addItems(list(QUESTION_STRICTNESS_LEVELS))
+            self.strictness_box.setCurrentText(current.question_strictness)
+            self.strictness_box.setToolTip(
+                "Strict: needs strong evidence to call something a "
+                "question (more AI checks). Lenient: accepts weaker "
+                "evidence (fewer checks, more answers).")
+            form.addRow("Question strictness:", self.strictness_box)
 
             self.whisper_box = QComboBox()
             self.whisper_box.addItems(["tiny", "base", "small", "medium"])
@@ -94,6 +168,22 @@ def open_settings_dialog(settings: Settings, parent=None):
                 f"Key source: {source}"
                 + (f" ({mask_key(key)})" if key else " — no key set"))
 
+        def _load_resume(self):
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Load resume", "",
+                "Resumes (*.txt *.md *.pdf);;All files (*)")
+            if not path:
+                return
+            text, error = load_resume_file(path)
+            if error:
+                self.resume_label.setText(f"Could not load: {error}")
+                return
+            from pathlib import Path as _Path
+            self._resume_text = text
+            self._resume_source = _Path(path).name
+            self.resume_label.setText(
+                f"{self._resume_source} ({len(text)} chars)")
+
         def _test_key(self):
             provider = self.provider_box.currentText()
             key = self.key_edits[provider].text().strip()
@@ -121,7 +211,18 @@ def open_settings_dialog(settings: Settings, parent=None):
                 self.model_edit.text().strip()
                 or DEFAULT_MODELS[current.provider])
             current.answer_style = self.style_box.currentText()
-            current.language = self.lang_edit.text().strip() or "en"
+            current.language = self.lang_box.currentData() or "en"
+            current.auto_answer = self.auto_box.isChecked()
+            current.save_transcripts = self.save_box.isChecked()
+            pair = self.session_model_box.currentData()
+            if pair:
+                current.session_provider, current.session_model = pair
+            if getattr(self, "_resume_text", ""):
+                current.resume_text = self._resume_text
+                current.resume_source = self._resume_source
+            current.job_description = self.jd_edit.toPlainText().strip()
+            current.answer_only_questions = self.only_questions_box.isChecked()
+            current.question_strictness = self.strictness_box.currentText()
             current.whisper_model = self.whisper_box.currentText()
             current.mic_device = self.mic_box.currentData()
             return current

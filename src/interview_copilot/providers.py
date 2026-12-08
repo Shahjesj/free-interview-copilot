@@ -180,3 +180,21 @@ def make_provider(name: str, api_key: str, model: str = "") -> LLMProvider:
         raise ValueError(f"Unknown provider {name!r}; "
                          f"choose from {sorted(PROVIDERS)}")
     return cls(api_key, model or DEFAULT_MODELS.get(name, ""))
+
+
+def available_models(settings) -> list[tuple[str, str]]:
+    """(provider, model) pairs the user can actually pick this session.
+
+    Only providers with a key present are listed, plus the offline mock —
+    a model the user cannot pay for (no key) never shows up.
+    """
+    from .config import ENV_KEYS  # local import: avoid a cycle at module load
+    import os
+    out: list[tuple[str, str]] = []
+    for name in ("gemini", "openai", "anthropic"):
+        key = os.environ.get(ENV_KEYS.get(name, ""), "") or \
+            settings.api_keys.get(name, "")
+        if key:
+            out.append((name, settings.model_for(name)))
+    out.append(("mock", "mock"))
+    return out

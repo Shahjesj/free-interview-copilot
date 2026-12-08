@@ -12,6 +12,8 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from .config import LANGUAGE_NAMES
+from .context import build_context_block
 from .providers import LLMProvider
 
 BEHAVIOURAL_WORDS = {
@@ -22,8 +24,12 @@ BEHAVIOURAL_WORDS = {
 CODING_WORDS = {
     "code", "function", "algorithm", "implement", "write a", "debug",
     "complexity", "data structure", "sql", "query", "bug", "reverse",
-    "sort", "array", "string", "python", "javascript",
+    "sort", "array", "string",
 }
+# Bare technology names ("Python", "JavaScript") do NOT make a question a
+# coding question on their own — "Tell me about your Python experience"
+# is a general question, not a request for code. A coding question needs
+# a coding action word from CODING_WORDS above.
 
 
 def classify_question(question: str) -> str:
@@ -37,11 +43,14 @@ def classify_question(question: str) -> str:
 
 
 def build_messages(question: str, history: list[dict],
-                   style: str = "concise") -> list[dict]:
+                   style: str = "concise", resume_text: str = "",
+                   job_description: str = "", language: str = "en") -> list[dict]:
     """Build the chat messages sent to the LLM.
 
     ``history`` is a list of {"question": ..., "answer": ...} dicts; only the
-    last 4 turns are included so the prompt stays small and fast.
+    last 4 turns are included so the prompt stays small and fast. Resume /
+    job-description context grounds the answer in the user's real
+    background, and the session language is honoured.
     """
     style_rules = {
         "concise": ("Answer in 2-4 short sentences. Be direct and confident. "
@@ -58,6 +67,16 @@ def build_messages(question: str, history: list[dict],
         + " Use first person ('I'). Never mention that you are an AI or "
         "that the user is getting help."
     )
+    if language and language != "en":
+        system += (f" Answer in {LANGUAGE_NAMES.get(language, language)}.")
+    kind = classify_question(question)
+    if kind == "coding":
+        system += (" Structure coding answers as: 1) Approach in one line, "
+                   "2) Pseudocode or code, 3) Time and space complexity, "
+                   "4) Edge cases.")
+    context = build_context_block(resume_text, job_description)
+    if context:
+        system += context
     messages = [{"role": "system", "content": system}]
     for turn in history[-4:]:
         messages.append({"role": "user", "content": turn["question"]})
@@ -81,6 +100,16 @@ def format_answer(raw: str, question: str, style: str = "concise") -> str:
                  "• Task: what you had to do\n"
                  "• Action: what you actually did\n"
                  "• Result: the outcome, with a number if you have one")
+    if kind == "coding":
+        lowered = text.lower()
+        missing = [label for label, keys in
+                   (("Approach", ("approach",)),
+                    ("Complexity", ("complexity", "o(n", "o(1")),
+                    ("Edge cases", ("edge case",)))
+                   if not any(k in lowered for k in keys)]
+        if missing:
+            text += ("\n\n(Structure to cover when you say it: "
+                     + ", ".join(missing) + ".)")
     # Keep the overlay readable: cap very long replies.
     if len(text) > 1200 and style == "concise":
         text = text[:1200].rsplit(" ", 1)[0] + "…"
@@ -105,6 +134,9 @@ class AnswerEngine:
     provider: LLMProvider
     style: str = "concise"
     history: list[dict] = field(default_factory=list)
+    resume_text: str = ""
+    job_description: str = ""
+    language: str = "en"
 
     def answer(self, question: str) -> AnswerResult:
         question = (question or "").strip()
@@ -115,7 +147,9 @@ class AnswerEngine:
         kind = classify_question(question)
         started = time.monotonic()
         try:
-            messages = build_messages(question, self.history, self.style)
+            messages = build_messages(question, self.history, self.style,
+                                      self.resume_text, self.job_description,
+                                      self.language)
             raw = self.provider.complete(messages)
             latency = int((time.monotonic() - started) * 1000)
             formatted = format_answer(raw, question, self.style)

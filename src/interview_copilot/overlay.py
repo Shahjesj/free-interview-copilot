@@ -133,6 +133,9 @@ def create_overlay_window(state: OverlayState):
             self.status_label = QLabel(self.state.status)
             self.copy_btn = QPushButton("Copy answer")
             self.copy_btn.clicked.connect(self._copy_answer)
+            self.answer_btn = QPushButton("Answer (Ctrl+Shift+A)")
+            self.answer_btn.clicked.connect(self._on_answer)
+            self.answer_callback = None  # set by main.py -> copilot.answer_pending
             self.hide_btn = QPushButton("Hide (Ctrl+Shift+H)")
             self.hide_btn.clicked.connect(self.hide)
 
@@ -141,6 +144,7 @@ def create_overlay_window(state: OverlayState):
             layout.addWidget(self.answer_label)
             layout.addWidget(self.status_label)
             layout.addWidget(self.copy_btn)
+            layout.addWidget(self.answer_btn)
             layout.addWidget(self.hide_btn)
             self.setStyleSheet(
                 "background-color: rgba(17, 24, 39, 235); color: #f3f4f6;"
@@ -155,6 +159,11 @@ def create_overlay_window(state: OverlayState):
         def _copy_answer(self):
             from PyQt6.QtWidgets import QApplication
             QApplication.clipboard().setText(self.state.answer)
+
+        def _on_answer(self):
+            if self.answer_callback is not None:
+                self.answer_callback()
+                self._refresh()
 
         def _refresh(self):
             self.question_label.setText(

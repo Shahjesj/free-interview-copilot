@@ -25,15 +25,21 @@ class SessionLog:
     directory: Path | None = None
     path: Path | None = None
     entries: int = 0
+    enabled: bool = True  # False: keep everything in memory, write nothing
 
     def __post_init__(self):
+        if not self.enabled:
+            self.path = None
+            return
         directory = self.directory or default_session_dir()
         directory.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         self.path = directory / f"session-{stamp}.jsonl"
 
     def add(self, question: str, answer: str, provider: str = "",
-            model: str = "", latency_ms: int = 0, kind: str = "") -> dict:
+            model: str = "", latency_ms: int = 0, kind: str = "",
+            classification: str = "", confidence: float | None = None,
+            skipped: bool = False, speaker: str = "") -> dict:
         entry = {
             "ts": datetime.now().isoformat(timespec="seconds"),
             "epoch": time.time(),
@@ -43,14 +49,21 @@ class SessionLog:
             "model": model,
             "latency_ms": latency_ms,
             "kind": kind,
+            "classification": classification,
+            "confidence": confidence,
+            "skipped": skipped,
+            "speaker": speaker,
+            "saved": self.enabled,
         }
+        if not self.enabled:
+            return entry
         with open(self.path, "a", encoding="utf-8") as handle:  # noqa: PTH123
             handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
         self.entries += 1
         return entry
 
     def read_all(self) -> list[dict]:
-        if not self.path or not self.path.exists():
+        if not self.enabled or not self.path or not self.path.exists():
             return []
         return [json.loads(line) for line in
                 self.path.read_text(encoding="utf-8").splitlines() if line.strip()]

@@ -23,6 +23,9 @@ class TranscriptSegment:
     text: str
     start: float = 0.0
     end: float = 0.0
+    # Who was speaking, by audio source: "Interviewer" (system-audio /
+    # loopback device) or "You" (microphone). Empty when unknown.
+    speaker: str = ""
 
 
 def chunk_audio(samples: np.ndarray, sample_rate: int = SAMPLE_RATE,
@@ -148,16 +151,27 @@ class TranscriptBuffer:
     text: str = ""
     segments: list[TranscriptSegment] = field(default_factory=list)
 
-    def add(self, new_segments: list[TranscriptSegment]) -> str:
+    def add(self, new_segments: list[TranscriptSegment],
+            speaker: str = "") -> str:
         fresh = []
         for seg in new_segments:
             piece = dedupe_text(self.text, seg.text)
             if piece:
                 fresh.append(piece)
-                self.segments.append(TranscriptSegment(piece, seg.start, seg.end))
+                self.segments.append(TranscriptSegment(
+                    piece, seg.start, seg.end,
+                    speaker or seg.speaker))
         if fresh:
             self.text = (self.text + " " + " ".join(fresh)).strip()
         return self.text
+
+    def labelled_text(self) -> str:
+        """Transcript with speaker labels, e.g. 'Interviewer: ...'."""
+        lines = []
+        for seg in self.segments:
+            label = seg.speaker or "Unknown"
+            lines.append(f"{label}: {seg.text}")
+        return "\n".join(lines)
 
     def clear(self) -> None:
         self.text = ""
