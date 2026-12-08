@@ -1,0 +1,20 @@
+# Free Interview Copilot — core dependencies (Python 3.10+)
+PyQt6>=6.6
+faster-whisper>=1.0
+sounddevice>=0.4
+requests>=2.31
+numpy>=1.26
+Pillow>=10.0
+
+# Optional: global hotkeys (work even when the overlay is not focused)
+# keyboard>=0.13
+
+# Optional: screenshot-the-question OCR (needs the tesseract binary too)
+# mss>=9.0
+# pytesseract>=0.3
+
+# Tests only (not needed to run the app)
+pytest>=8.0
+
+# Building the one-file binary (not needed to run the app)
+# pyinstaller>=6.0
